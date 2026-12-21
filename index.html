@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Yuki System v14.1</title>
+<meta name="theme-color" content="#0b1026">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Yuki v14.1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<style>
+:root{
+  color-scheme:dark;
+  --bg:linear-gradient(160deg,#0b1026,#1a1040,#0b1026);
+  --card:#141a3a;
+  --acc:#7c5cff;
+  --acc2:#38e1ff;
+  --txt:#eaf0ff;
+  --rad:22px;
+  --blur:10px;
+}
+*{box-sizing:border-box}
+html{background:#0b1026}
+body{
+  margin:0;
+  font:15px/1.45 system-ui,-apple-system,sans-serif;
+  color:var(--txt);
+  background:var(--bg);
+  background-size:300% 300%;
+  animation:bgm 18s ease infinite;
+  min-height:100vh;
+  overflow-x:hidden;
+}
+@keyframes bgm{50%{background-position:100% 100%}}
+#app{max-width:860px;margin:auto;padding:12px 12px 100px;position:relative;z-index:1}
+.win,.cd{
+  background:color-mix(in srgb,var(--card),transparent 14%);
+  border:1px solid color-mix(in srgb,var(--acc),transparent 58%);
+  border-radius:var(--rad);
+  padding:14px;
+  backdrop-filter:blur(var(--blur));
+  box-shadow:0 10px 32px #0006,0 0 22px color-mix(in srgb,var(--acc),transparent 82%);
+  margin-bottom:10px;
+}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;align-items:center}
+.btn,.chip{
+  border:0;border-radius:14px;padding:9px 14px;
+  background:color-mix(in srgb,var(--card),#fff 10%);
+  color:var(--txt);font:inherit;cursor:pointer;white-space:nowrap;
+}
+.btn{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#fff;font-weight:700}
+.btn.sec{background:#ffffff18;border:1px solid #fff3}
+.btn.sm{padding:6px 10px;font-size:12.5px}
+.bar{height:9px;background:#0005;border-radius:9px;overflow:hidden;margin:6px 0}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--acc),var(--acc2));transition:width .35s}
+.q{display:flex;gap:10px;align-items:center;margin:8px 0;padding:8px;border-radius:14px;background:#0003}
+.q.d{opacity:.52;text-decoration:line-through}
+.q div{flex:1;min-width:0}
+input,select,textarea{background:#0006;border:1px solid #fff3;border-radius:12px;color:var(--txt);padding:8px 10px;font:inherit}
+nav{display:flex;gap:6px;margin:8px 0;overflow-x:auto;padding:4px 0}
+nav button.on{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#fff;font-weight:700}
+.autosv{position:fixed;left:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);z-index:50;background:#0a0d1fcc;border:1px solid var(--acc);border-radius:20px;padding:4px 10px;font-size:11px;opacity:.92}
+#toasts{position:fixed;top:10px;right:10px;left:10px;max-width:360px;margin-left:auto;z-index:160;display:grid;gap:8px;pointer-events:none}
+.toast{display:flex;gap:10px;align-items:center;background:#10142ef2;border:1px solid var(--acc2);border-radius:16px;padding:10px 12px}
+.small-note{font-size:12px;opacity:.8}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toasts"></div>
+<div class="autosv" id="asv">💾 Auto-save aktif · 🔊 Ready</div>
+
+<script>
+const $=s=>document.querySelector(s), today=()=>new Date().toISOString().slice(0,10);
+const D=()=>({
+  n:'Pemain', g:200, m:8, x:0, l:1, streak:0, dt:today(),
+  q:[
+    {t:'Minum 8 gelas air',xp:20,gd:20,d:0},
+    {t:'Jalan kaki 10 menit',xp:25,gd:30,d:0},
+    {t:'Rapikan meja / kamar',xp:35,gd:40,d:0}
+  ],
+  notes:[], v:{lang:'id-ID',vol:.75,mute:0,voice:1,sfx:1}, lastExitReason:''
+});
+let S;
+try{
+  const raw=JSON.parse(localStorage.getItem('yk14')||'{}');
+  S={...D(),...raw};
+  S.v={...D().v,...(raw.v||{})};
+  S.q=Array.isArray(S.q)?S.q:D().q;
+  S.notes=Array.isArray(S.notes)?S.notes:[];
+}catch(e){S=D();}
+
+let tab='m', saveTimer=null, voiceReady=false, AC=null, deferredPrompt=null;
+
+function notify(ic,t,m){
+  const d=document.createElement('div');
+  d.className='toast';
+  d.innerHTML=`<span>${ic}</span><div><b>${t}</b><br><small>${m}</small></div>`;
+  $('#toasts').prepend(d);
+  setTimeout(()=>d.remove(),3200);
+}
+function save(reason='auto'){
+  try{
+    S.lastSavedAt=Date.now();
+    localStorage.setItem('yk14',JSON.stringify(S));
+    localStorage.setItem('yk14_bak',JSON.stringify({ts:Date.now(),reason,data:S}));
+    const t=new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+    const el=$('#asv');if(el)el.textContent=`💾 ${t} · ${S.v.mute?'🔇':'🔊'}`;
+  }catch(e){}
+}
+function saveBeacon(reason='exit'){
+  clearTimeout(saveTimer);S.lastExitReason=reason;S.lastSavedAt=Date.now();
+  try{
+    localStorage.setItem('yk14',JSON.stringify(S));
+    localStorage.setItem('yk14_exit_log',JSON.stringify({ts:Date.now(),reason}));
+  }catch(e){}
+}
+function scheduleSave(r='input'){clearTimeout(saveTimer);saveTimer=setTimeout(()=>save(r),220);}
+
+function unlockAudio(){
+  try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume().catch(()=>{});}catch(e){}
+  if('speechSynthesis' in window){try{if((window.speechSynthesis.getVoices()||[]).length)voiceReady=true;}catch(e){}}
+}
+['pointerdown','keydown','touchstart'].forEach(ev=>document.addEventListener(ev,unlockAudio,{passive:true}));
+function beep(f=660,d=.12){
+  if(S.v.mute||!S.v.sfx)return;
+  try{unlockAudio();const o=AC.createOscillator(),g=AC.createGain(),s=AC.currentTime;o.frequency.value=f;g.gain.setValueAtTime(.001,s);g.gain.linearRampToValueAtTime(.12*S.v.vol,s+.01);g.gain.exponentialRampToValueAtTime(.001,s+d);o.connect(g);g.connect(AC.destination);o.start(s);o.stop(s+d+.03);}catch(e){}
+}
+function speak(text){
+  if(S.v.mute||!S.v.voice)return;
+  if(!('speechSynthesis' in window)){beep(784,.15);return;}
+  try{unlockAudio();window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang=S.v.lang;u.volume=S.v.vol;window.speechSynthesis.speak(u);}catch(e){beep(784,.15);}
+}
+
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveBeacon('visibility_hidden');});
+window.addEventListener('pagehide',()=>saveBeacon('pagehide'));
+window.addEventListener('beforeunload',()=>saveBeacon('beforeunload'));
+window.addEventListener('freeze',()=>saveBeacon('freeze'));
+
+if('serviceWorker' in navigator){
+  window.addEventListener('load',()=>{navigator.serviceWorker.register('./sw.js').catch(()=>{});});
+}
+window.addEventListener('beforeinstallprompt',e=>{
+  e.preventDefault();deferredPrompt=e;
+  notify('📲','Bisa Di-install!','Klik tombol Install Aplikasi di Pengaturan.');
+});
+async function installPWA(){
+  if(!deferredPrompt){
+    notify('ℹ️','Install Manual','Tap ikon ⋮ di Chrome Android → "Install aplikasi" / "Tambahkan ke layar utama"');
+    return;
+  }
+  deferredPrompt.prompt();
+  await deferredPrompt.userChoice;
+  deferredPrompt=null;
+}
+
+function doneQ(i){
+  const q=S.q[i];if(!q||q.d)return;
+  q.d=1;S.g+=q.gd;S.x+=q.xp;
+  while(S.x>=S.l*100){S.x-=S.l*100;S.l++;notify('⬆️','LEVEL UP!','Lv '+S.l);}
+  beep(784,.16);speak('Misi selesai! '+q.t);save('quest_done');render();
+}
+function addNote(){
+  const t=$('#noteInp')?.value.trim();if(!t)return;
+  S.notes.unshift({id:Date.now(),t:new Date().toLocaleString('id-ID'),txt:t});
+  save('note');render();
+}
+function exportJSON(){
+  const b=new Blob([JSON.stringify(S,null,2)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='yuki-backup.json';a.click();
+}
+function importJSON(){
+  try{S={...D(),...JSON.parse($('#impBox').value)};save('import');render();notify('✅','Import Sukses','Data dipulihkan');}catch(e){notify('❌','Gagal','JSON tidak valid');}
+}
+
+function render(){
+  $('#app').innerHTML=`
+    <div class="win">
+      <div class="row" style="justify-content:space-between">
+        <div><b>${S.n}</b> · Lv ${S.l}</div>
+        <div>🪙 ${S.g} · 💎 ${S.m}</div>
+      </div>
+      <div class="bar"><i style="width:${Math.min(100,S.x/(S.l*100)*100)}%"></i></div>
+      <small class="small-note">Yuki System v14.1 PWA Ready (Android & Offline)</small>
+    </div>
+    <nav>
+      <button class="chip ${tab=='m'?'on':''}" onclick="tab='m';render()">📜 Misi</button>
+      <button class="chip ${tab=='p'?'on':''}" onclick="tab='p';render()">📓 Catatan</button>
+      <button class="chip ${tab=='cfg'?'on':''}" onclick="tab='cfg';render()">⚙️ Pengaturan</button>
+    </nav>
+    ${tab=='m'?`<div class="cd"><h3>Misi Harian</h3>${S.q.map((q,i)=>`<div class="q ${q.d?'d':''}"><div>${q.t}<br><small>+${q.xp} EXP • +${q.gd} 🪙</small></div><button class="btn sm" ${q.d?'disabled':''} onclick="doneQ(${i})">${q.d?'✔':'Selesai'}</button></div>`).join('')}</div>`:
+      tab=='p'?`<div class="cd"><h3>Catatan Cepat</h3><div class="row"><input id="noteInp" placeholder="Tulis catatan..." style="flex:1"><button class="btn sm" onclick="addNote()">Simpan</button></div>${S.notes.map(n=>`<div class="q"><div><b>${n.txt}</b><br><small>${n.t}</small></div></div>`).join('')||'<small class="small-note">Belum ada catatan.</small>'}</div>`:
+      `<div class="cd">
+        <h3>📲 Install PWA (Android)</h3>
+        <button class="btn sm" onclick="installPWA()">📲 Install Aplikasi</button>
+        <h3>💾 Auto-Save & Backup</h3>
+        <div class="row">
+          <button class="btn sm" onclick="saveBeacon('manual');notify('💾','Tersimpan','Data aman di perangkat')">Paksa Save</button>
+          <button class="btn sm sec" onclick="exportJSON()">Unduh JSON</button>
+        </div>
+        <textarea id="impBox" rows="3" style="width:100%" placeholder="Tempel JSON backup di sini..."></textarea>
+        <div class="row"><button class="btn sm" onclick="importJSON()">Import JSON</button></div>
+        <h3>🔊 Suara</h3>
+        <div class="row">
+          <select onchange="S.v.lang=this.value;save()"><option value="id-ID" ${S.v.lang==='id-ID'?'selected':''}>Indonesia</option><option value="en-US" ${S.v.lang==='en-US'?'selected':''}>English</option></select>
+          <button class="btn sm" onclick="speak('Halo, suara Yuki System sudah aktif!')">Tes Suara</button>
+        </div>
+      </div>`}`;
+}
+render();
+</script>
+</body>
+</html>
